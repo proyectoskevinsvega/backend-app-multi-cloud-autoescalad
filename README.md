@@ -520,8 +520,6 @@ cd examples/go-gin
 
 ---
 
-**¡Tu aplicación backend está lista para escalar automáticamente!** 🚀
-
 **Características clave:**
 - ✅ Autoescalado automático basado en carga
 - ✅ Monitoreo completo con alertas
