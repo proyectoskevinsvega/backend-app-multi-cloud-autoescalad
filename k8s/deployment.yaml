@@ -1,0 +1,225 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-app
+  namespace: backend-app
+  labels:
+    app: backend-app
+    component: backend
+    version: "1.0.0"
+  annotations:
+    deployment.kubernetes.io/revision: "1"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend-app
+  template:
+    metadata:
+      labels:
+        app: backend-app
+        component: backend
+        version: "1.0.0"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: backend-app-sa
+      nodeSelector:
+        backend: "true"
+      tolerations:
+        - key: "backend"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: backend
+                operator: In
+                values:
+                - "true"
+      containers:
+      - name: backend-app
+        image: backend-app:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3000
+          name: http
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+        env:
+        - name: APP_NAME
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: app-name
+        - name: APP_VERSION
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: app-version
+        - name: APP_PORT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: app-port
+        - name: ENVIRONMENT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: environment
+        - name: LOG_LEVEL
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: log-level
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: redis-url
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: jwt-secret
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: api-key
+        - name: ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: encryption-key
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: db-host
+        - name: DB_PORT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: db-port
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: db-name
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: db-user
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: db-password
+        - name: REDIS_HOST
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: redis-host
+        - name: REDIS_PORT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: redis-port
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: redis-password
+        - name: METRICS_PORT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: metrics-port
+        - name: HEALTH_CHECK_PATH
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: health-check-path
+        - name: METRICS_PATH
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: metrics-path
+        - name: SSL_ENABLED
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: ssl-enabled
+        - name: SSL_CERT
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: ssl-cert
+        - name: SSL_KEY
+          valueFrom:
+            secretKeyRef:
+              name: backend-app-secret
+              key: ssl-key
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 10
+        volumeMounts:
+        - name: config
+          mountPath: /app/config
+          readOnly: true
+        - name: logs
+          mountPath: /var/log
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: config
+        configMap:
+          name: backend-app-config
+      - name: logs
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30

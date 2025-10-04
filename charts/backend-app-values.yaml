@@ -1,0 +1,435 @@
+# Configuración de Helm para Backend App en AKS
+# Configuración completa para autoescalado y producción
+
+# Configuración global
+global:
+  app:
+    name: "backend-app"
+    version: "1.0.0"
+    environment: "production"
+    namespace: "backend-app"
+
+# Configuración de la aplicación
+app:
+  name: "backend-app"
+  version: "1.0.0"
+  port: 3000
+  metricsPort: 9090
+  environment: "production"
+  logLevel: "info"
+
+# Configuración de imagen
+image:
+  repository: "backend-app"
+  tag: "latest"
+  pullPolicy: "Always"
+  pullSecrets: []
+
+# Configuración de replicas
+replicaCount: 2
+minReplicas: 1
+maxReplicas: 10
+
+# Configuración de recursos
+resources:
+  requests:
+    memory: "128Mi"
+    cpu: "100m"
+  limits:
+    memory: "512Mi"
+    cpu: "500m"
+
+# Configuración de autoescalado
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+      selectPolicy: Min
+
+# Configuración de VPA
+vpa:
+  enabled: true
+  updateMode: "Auto"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: backend-app
+      minAllowed:
+        cpu: "50m"
+        memory: "64Mi"
+      maxAllowed:
+        cpu: "1000m"
+        memory: "1Gi"
+      controlledResources: ["cpu", "memory"]
+      controlledValues: RequestsAndLimits
+
+# Configuración de nodos
+nodeSelector:
+  backend: "true"
+
+tolerations:
+  - key: "backend"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"
+
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: backend
+          operator: In
+          values:
+          - "true"
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchExpressions:
+          - key: app
+            operator: In
+            values:
+            - backend-app
+        topologyKey: kubernetes.io/hostname
+
+# Configuración de servicio
+service:
+  type: ClusterIP
+  port: 3000
+  targetPort: 3000
+  metricsPort: 9090
+  metricsTargetPort: 9090
+  annotations: {}
+
+# Configuración de Ingress
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "Content-Type, Authorization"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: "true"
+    nginx.ingress.kubernetes.io/cors-max-age: "3600"
+  hosts:
+    - host: backend-app.local
+      paths:
+        - path: /
+          pathType: Prefix
+        - path: /health
+          pathType: Prefix
+        - path: /metrics
+          pathType: Prefix
+    - host: api.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Configuración de health checks
+healthCheck:
+  enabled: true
+  path: "/health"
+  port: 3000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+# Configuración de readiness probe
+readinessProbe:
+  enabled: true
+  path: "/health"
+  port: 3000
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+
+# Configuración de startup probe
+startupProbe:
+  enabled: true
+  path: "/health"
+  port: 3000
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 10
+  successThreshold: 1
+
+# Configuración de métricas
+metrics:
+  enabled: true
+  port: 9090
+  path: "/metrics"
+  serviceMonitor:
+    enabled: true
+    namespace: "monitoring"
+    interval: "30s"
+    scrapeTimeout: "10s"
+    labels:
+      app: backend-app
+      component: metrics
+
+# Configuración de logging
+logging:
+  enabled: true
+  level: "info"
+  format: "json"
+  output: "stdout"
+  file:
+    enabled: false
+    path: "/var/log/app.log"
+    maxSize: "100MB"
+    maxAge: 7
+    maxBackups: 3
+
+# Configuración de monitoreo
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    scrapeInterval: "30s"
+    scrapeTimeout: "10s"
+  grafana:
+    enabled: true
+    dashboard:
+      enabled: true
+      title: "Backend App Dashboard"
+      refresh: "30s"
+
+# Configuración de seguridad
+security:
+  enabled: true
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1001
+    capabilities:
+      drop:
+        - ALL
+  networkPolicy:
+    enabled: true
+    ingress:
+      enabled: true
+      rules:
+        - from:
+          - namespaceSelector:
+              matchLabels:
+                name: applications
+          - namespaceSelector:
+              matchLabels:
+                name: monitoring
+          - namespaceSelector:
+              matchLabels:
+                name: kube-system
+          - namespaceSelector:
+              matchLabels:
+                name: ingress-nginx
+          ports:
+            - protocol: TCP
+              port: 3000
+            - protocol: TCP
+              port: 9090
+    egress:
+      enabled: true
+      rules:
+        - to: []
+          ports:
+            - protocol: UDP
+              port: 53
+            - protocol: TCP
+              port: 80
+            - protocol: TCP
+              port: 443
+        - to:
+          - namespaceSelector:
+              matchLabels:
+                name: postgresql
+          ports:
+            - protocol: TCP
+              port: 5432
+        - to:
+          - namespaceSelector:
+              matchLabels:
+                name: redis
+          ports:
+            - protocol: TCP
+              port: 6379
+
+# Configuración de backup
+backup:
+  enabled: true
+  schedule: "0 2 * * *"  # Diario a las 2 AM
+  retention: "7d"
+  storage:
+    enabled: true
+    type: "azure"
+    account: "your-storage-account"
+    container: "backups"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+
+# Configuración de cleanup
+cleanup:
+  enabled: true
+  schedule: "0 3 * * 0"  # Domingos a las 3 AM
+  retention: "30d"
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "128Mi"
+      cpu: "100m"
+
+# Configuración de variables de entorno
+env:
+  - name: APP_NAME
+    value: "backend-app"
+  - name: APP_VERSION
+    value: "1.0.0"
+  - name: APP_PORT
+    value: "3000"
+  - name: ENVIRONMENT
+    value: "production"
+  - name: LOG_LEVEL
+    value: "info"
+  - name: METRICS_PORT
+    value: "9090"
+  - name: HEALTH_CHECK_PATH
+    value: "/health"
+  - name: METRICS_PATH
+    value: "/metrics"
+
+# Configuración de secrets
+secrets:
+  - name: DATABASE_URL
+    value: "postgresql://user:password@localhost:5432/db"
+  - name: REDIS_URL
+    value: "redis://localhost:6379"
+  - name: JWT_SECRET
+    value: "your-jwt-secret"
+  - name: API_KEY
+    value: "your-api-key"
+  - name: ENCRYPTION_KEY
+    value: "your-encryption-key"
+
+# Configuración de volúmenes
+volumes:
+  - name: config
+    type: configMap
+    configMap:
+      name: backend-app-config
+  - name: logs
+    type: emptyDir
+    emptyDir: {}
+  - name: tmp
+    type: emptyDir
+    emptyDir: {}
+
+# Configuración de volumeMounts
+volumeMounts:
+  - name: config
+    mountPath: /app/config
+    readOnly: true
+  - name: logs
+    mountPath: /var/log
+  - name: tmp
+    mountPath: /tmp
+
+# Configuración de ServiceAccount
+serviceAccount:
+  create: true
+  name: "backend-app-sa"
+  annotations: {}
+  labels:
+    app: backend-app
+    component: serviceaccount
+
+# Configuración de RBAC
+rbac:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: ["secrets", "configmaps", "persistentvolumeclaims"]
+      verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    - apiGroups: [""]
+      resources: ["pods"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["apps"]
+      resources: ["deployments", "statefulsets", "replicasets"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["autoscaling"]
+      resources: ["horizontalpodautoscalers"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["metrics.k8s.io"]
+      resources: ["nodes", "pods"]
+      verbs: ["get", "list"]
+
+# Configuración de PodDisruptionBudget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: 1
+
+# Configuración de terminación graceful
+terminationGracePeriodSeconds: 30
+
+# Configuración de labels y annotations
+labels:
+  app: backend-app
+  component: backend
+  version: "1.0.0"
+  environment: "production"
+  managed-by: "helm"
+
+annotations:
+  deployment.kubernetes.io/revision: "1"
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9090"
+  prometheus.io/path: "/metrics"

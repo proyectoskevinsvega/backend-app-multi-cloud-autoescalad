@@ -1,0 +1,114 @@
+# Configuración de ejemplo para Backend App en AKS
+# Copia este archivo como terraform.tfvars y modifica los valores según tus necesidades
+
+# Configuración básica
+resource_group_name = "rg-aks-backend-prod"
+location           = "West Europe"
+cluster_name       = "aks-backend-cluster-prod"
+
+# Versión de Kubernetes
+kubernetes_version = "1.28"
+
+# Configuración de nodos del sistema
+system_node_vm_size = "Standard_D2s_v3"
+system_node_count   = 1
+
+# Configuración de nodos para backend
+enable_backend_nodes = true
+backend_node_vm_size = "Standard_D4s_v3"
+backend_node_count   = 2
+backend_min_nodes    = 1
+backend_max_nodes    = 10
+
+# Configuración de red
+network_plugin = "azure"
+
+# Configuración de autoescalado
+enable_auto_scaling = true
+min_nodes             = 1
+max_nodes           = 20
+
+# Configuración de monitoreo
+enable_monitoring = true
+enable_acr        = true
+
+# Configuración de Application Gateway
+enable_app_gateway = false
+
+# Configuración de Key Vault
+enable_key_vault = true
+
+# Configuración de Storage
+enable_storage = true
+
+# Configuración de la aplicación
+app_name    = "backend-app"
+app_version = "1.0.0"
+app_port    = 3000
+
+# Configuración de réplicas
+app_replicas      = 2
+app_min_replicas  = 1
+app_max_replicas  = 10
+
+# Configuración de recursos
+app_cpu_request    = "100m"
+app_cpu_limit      = "500m"
+app_memory_request = "128Mi"
+app_memory_limit   = "512Mi"
+
+# Configuración de HPA
+hpa_cpu_threshold    = 70
+hpa_memory_threshold = 80
+
+# Configuración de VPA
+enable_vpa = true
+
+# Configuración de secrets
+app_secrets = {
+  database_url   = "postgresql://user:password@localhost:5432/db"
+  redis_url      = "redis://localhost:6379"
+  jwt_secret     = "your-jwt-secret"
+  api_key        = "your-api-key"
+  encryption_key = "your-encryption-key"
+}
+
+# Configuración de entorno
+environment = "production"
+
+# Configuración de dominio
+domain_name = ""
+
+# Configuración de SSL
+enable_ssl        = false
+ssl_certificate   = ""
+
+# Configuración de backup
+enable_backup           = true
+backup_schedule         = "0 2 * * *"
+backup_retention_days   = 7
+
+# Configuración de logging
+log_level = "info"
+
+# Configuración de métricas
+enable_metrics = true
+metrics_port   = 9090
+
+# Configuración de health checks
+health_check_path     = "/health"
+health_check_interval = 30
+health_check_timeout  = 5
+health_check_retries  = 3
+
+# Tags personalizados
+tags = {
+  Environment = "Production"
+  Project     = "Backend-App"
+  ManagedBy   = "Terraform"
+  Owner       = "DevOps Team"
+  CostCenter  = "IT-Infrastructure"
+  Application = "Backend"
+  Team        = "Development"
+  Version     = "1.0.0"
+}

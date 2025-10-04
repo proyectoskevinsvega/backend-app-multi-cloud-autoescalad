@@ -1,0 +1,124 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backend-app-backup
+  namespace: backend-app
+  labels:
+    app: backend-app
+    component: backup
+spec:
+  schedule: "0 2 * * *"  # Diario a las 2 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: backend-app
+            component: backup
+        spec:
+          serviceAccountName: backend-app-sa
+          containers:
+          - name: backup
+            image: postgres:15
+            command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Iniciando backup de la aplicación..."
+              # Crear directorio de backup
+              mkdir -p /backup
+              # Backup de la base de datos
+              pg_dump -h postgresql.postgresql.svc.cluster.local -p 5432 -U postgres -d appdb > /backup/db_backup_$(date +%Y%m%d_%H%M%S).sql
+              # Backup de archivos de la aplicación
+              tar -czf /backup/app_backup_$(date +%Y%m%d_%H%M%S).tar.gz /app/data
+              # Subir backup a Azure Storage (si está configurado)
+              if [ -n "$AZURE_STORAGE_ACCOUNT" ]; then
+                az storage blob upload-batch --destination backups --source /backup --account-name $AZURE_STORAGE_ACCOUNT
+              fi
+              echo "Backup completado exitosamente"
+            env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: backend-app-secret
+                  key: db-password
+            - name: AZURE_STORAGE_ACCOUNT
+              value: "your-storage-account"
+            resources:
+              requests:
+                memory: "128Mi"
+                cpu: "100m"
+              limits:
+                memory: "256Mi"
+                cpu: "200m"
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backup
+          volumes:
+          - name: backup-storage
+            emptyDir: {}
+          restartPolicy: OnFailure
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backend-app-cleanup
+  namespace: backend-app
+  labels:
+    app: backend-app
+    component: cleanup
+spec:
+  schedule: "0 3 * * 0"  # Domingos a las 3 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: backend-app
+            component: cleanup
+        spec:
+          serviceAccountName: backend-app-sa
+          containers:
+          - name: cleanup
+            image: alpine:latest
+            command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Iniciando limpieza de logs antiguos..."
+              # Limpiar logs antiguos (más de 7 días)
+              find /var/log -name "*.log" -mtime +7 -delete
+              # Limpiar archivos temporales
+              find /tmp -name "*.tmp" -mtime +1 -delete
+              # Limpiar backups antiguos (más de 30 días)
+              find /backup -name "*.sql" -mtime +30 -delete
+              find /backup -name "*.tar.gz" -mtime +30 -delete
+              echo "Limpieza completada"
+            resources:
+              requests:
+                memory: "64Mi"
+                cpu: "50m"
+              limits:
+                memory: "128Mi"
+                cpu: "100m"
+            volumeMounts:
+            - name: logs
+              mountPath: /var/log
+            - name: tmp
+              mountPath: /tmp
+            - name: backup-storage
+              mountPath: /backup
+          volumes:
+          - name: logs
+            emptyDir: {}
+          - name: tmp
+            emptyDir: {}
+          - name: backup-storage
+            emptyDir: {}
+          restartPolicy: OnFailure

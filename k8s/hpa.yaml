@@ -1,0 +1,94 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend-app-hpa
+  namespace: backend-app
+  labels:
+    app: backend-app
+    component: hpa
+  annotations:
+    autoscaling.kubernetes.io/behavior: |
+      {
+        "scaleUp": {
+          "stabilizationWindowSeconds": 60,
+          "policies": [
+            {
+              "type": "Percent",
+              "value": 100,
+              "periodSeconds": 60
+            },
+            {
+              "type": "Pods",
+              "value": 2,
+              "periodSeconds": 60
+            }
+          ],
+          "selectPolicy": "Max"
+        },
+        "scaleDown": {
+          "stabilizationWindowSeconds": 300,
+          "policies": [
+            {
+              "type": "Percent",
+              "value": 10,
+              "periodSeconds": 60
+            }
+          ]
+        }
+      }
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend-app
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+  # Métricas de CPU
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  # Métricas de memoria
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  # Métricas personalizadas (si están disponibles)
+  - type: Pods
+    pods:
+      metric:
+        name: http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "100"
+  - type: Pods
+    pods:
+      metric:
+        name: response_time_seconds
+      target:
+        type: AverageValue
+        averageValue: "0.5"
+  # Comportamiento de escalado
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+      selectPolicy: Min

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: backend-app
+  labels:
+    name: backend-app
+    app: backend-app
+    environment: production
+    managed-by: terraform
+  annotations:
+    description: "Namespace para Backend App en AKS"
+    contact: "devops-team@company.com"
+    version: "1.0.0"

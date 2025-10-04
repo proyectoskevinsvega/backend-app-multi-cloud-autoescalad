@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-app-config
+  namespace: backend-app
+  labels:
+    app: backend-app
+    component: config
+data:
+  # Configuración de la aplicación
+  app.yaml: |
+    app:
+      name: "backend-app"
+      version: "1.0.0"
+      port: 3000
+      environment: "production"
+      log_level: "info"
+    
+    server:
+      host: "0.0.0.0"
+      port: 3000
+      timeout: 30
+      keep_alive: true
+      compression: true
+    
+    database:
+      host: "postgresql.postgresql.svc.cluster.local"
+      port: 5432
+      name: "appdb"
+      user: "postgres"
+      password: "postgrespassword"
+      ssl_mode: "disable"
+      max_connections: 20
+      connection_timeout: 30
+      idle_timeout: 300
+    
+    redis:
+      host: "redis-cluster.redis.svc.cluster.local"
+      port: 6379
+      password: ""
+      db: 0
+      max_connections: 10
+      connection_timeout: 30
+      read_timeout: 30
+      write_timeout: 30
+    
+    monitoring:
+      enabled: true
+      metrics_port: 9090
+      metrics_path: "/metrics"
+      health_check_path: "/health"
+      health_check_interval: 30
+      health_check_timeout: 5
+      health_check_retries: 3
+    
+    security:
+      jwt_secret: "your-jwt-secret"
+      api_key: "your-api-key"
+      encryption_key: "your-encryption-key"
+      cors_enabled: true
+      cors_origins: "*"
+      cors_methods: "GET,POST,PUT,DELETE,OPTIONS"
+      cors_headers: "Content-Type,Authorization"
+    
+    logging:
+      level: "info"
+      format: "json"
+      output: "stdout"
+      file_enabled: false
+      file_path: "/var/log/app.log"
+      max_size: "100MB"
+      max_age: 7
+      max_backups: 3
+    
+    cache:
+      enabled: true
+      ttl: 3600
+      max_size: 1000
+      cleanup_interval: 300
+    
+    rate_limiting:
+      enabled: true
+      requests_per_minute: 100
+      burst_size: 20
+    
+    features:
+      auto_scaling: true
+      health_checks: true
+      metrics: true
+      logging: true
+      monitoring: true
+      backup: true
+  
+  # Configuración de nginx (si se usa)
+  nginx.conf: |
+    events {
+        worker_connections 1024;
+    }
+    
+    http {
+        upstream backend {
+            server backend-app:3000;
+        }
+        
+        server {
+            listen 80;
+            server_name _;
+            
+            location / {
+                proxy_pass http://backend;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+            
+            location /health {
+                proxy_pass http://backend/health;
+                access_log off;
+            }
+            
+            location /metrics {
+                proxy_pass http://backend/metrics;
+                access_log off;
+            }
+        }
+    }
+  
+  # Configuración de prometheus
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    
+    scrape_configs:
+      - job_name: 'backend-app'
+        static_configs:
+          - targets: ['backend-app:9090']
+        metrics_path: '/metrics'
+        scrape_interval: 30s
+        scrape_timeout: 10s

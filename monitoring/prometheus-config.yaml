@@ -1,0 +1,295 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-backend-config
+  namespace: monitoring
+  labels:
+    app: prometheus
+    component: config
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'aks-backend-cluster'
+        environment: 'production'
+
+    rule_files:
+      - "/etc/prometheus/rules/*.yml"
+
+    scrape_configs:
+      # Prometheus self-monitoring
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:9090']
+
+      # Kubernetes API server
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+
+      # Kubernetes nodes
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+
+      # Kubernetes pods
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+
+      # Backend App metrics
+      - job_name: 'backend-app'
+        kubernetes_sd_configs:
+          - role: endpoints
+            namespaces:
+              names:
+                - backend-app
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_name]
+            action: keep
+            regex: backend-app.*
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: metrics
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: 'backend_app_.*'
+            action: keep
+
+      # Node Exporter
+      - job_name: 'node-exporter'
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_name]
+            action: keep
+            regex: node-exporter
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: metrics
+
+      # cAdvisor
+      - job_name: 'cadvisor'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+
+      # Kubernetes service discovery
+      - job_name: 'kubernetes-service-endpoints'
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scheme]
+            action: replace
+            target_label: __scheme__
+            regex: (https?)
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_service_annotation_prometheus_io_port]
+            action: replace
+            target_label: __address__
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+          - action: labelmap
+            regex: __meta_kubernetes_service_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_service_name]
+            action: replace
+            target_label: kubernetes_name
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager:9093
+
+  backend-app-rules.yml: |
+    groups:
+      - name: backend-app
+        rules:
+          # Backend App está abajo
+          - alert: BackendAppDown
+            expr: up{job="backend-app"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Backend App está abajo"
+              description: "Backend App ha estado abajo por más de 1 minuto"
+
+          # Backend App alta latencia
+          - alert: BackendAppHighLatency
+            expr: backend_app_request_duration_seconds{quantile="0.95"} > 1
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App alta latencia"
+              description: "Backend App tiene una latencia del 95% superior a 1 segundo"
+
+          # Backend App alta tasa de errores
+          - alert: BackendAppHighErrorRate
+            expr: rate(backend_app_http_requests_total{status=~"5.."}[5m]) / rate(backend_app_http_requests_total[5m]) > 0.05
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App alta tasa de errores"
+              description: "Backend App tiene una tasa de errores superior al 5%"
+
+          # Backend App alta utilización de CPU
+          - alert: BackendAppHighCPU
+            expr: rate(container_cpu_usage_seconds_total{pod=~"backend-app-.*"}[5m]) > 0.8
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App alta utilización de CPU"
+              description: "Backend App está usando más del 80% de CPU"
+
+          # Backend App alta utilización de memoria
+          - alert: BackendAppHighMemory
+            expr: container_memory_usage_bytes{pod=~"backend-app-.*"} / container_spec_memory_limit_bytes{pod=~"backend-app-.*"} > 0.8
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App alta utilización de memoria"
+              description: "Backend App está usando más del 80% de memoria"
+
+          # Backend App muchas conexiones
+          - alert: BackendAppHighConnections
+            expr: backend_app_connections_active > 100
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App muchas conexiones"
+              description: "Backend App tiene más de 100 conexiones activas"
+
+          # Backend App base de datos lenta
+          - alert: BackendAppSlowDatabase
+            expr: backend_app_database_query_duration_seconds{quantile="0.95"} > 2
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App base de datos lenta"
+              description: "Backend App tiene consultas de base de datos lentas"
+
+          # Backend App Redis lento
+          - alert: BackendAppSlowRedis
+            expr: backend_app_redis_operation_duration_seconds{quantile="0.95"} > 0.1
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App Redis lento"
+              description: "Backend App tiene operaciones de Redis lentas"
+
+          # Backend App espacio en disco bajo
+          - alert: BackendAppLowDiskSpace
+            expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.1
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Backend App espacio en disco bajo"
+              description: "Backend App tiene menos del 10% de espacio en disco disponible"
+
+          # Backend App pods reiniciándose
+          - alert: BackendAppPodsRestarting
+            expr: rate(kube_pod_container_status_restarts_total{pod=~"backend-app-.*"}[15m]) > 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App pods reiniciándose"
+              description: "Backend App tiene pods que se están reiniciando"
+
+          # Backend App HPA no puede escalar
+          - alert: BackendAppHPACannotScale
+            expr: kube_horizontalpodautoscaler_status_condition{condition="AbleToScale", status="false"} == 1
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App HPA no puede escalar"
+              description: "Backend App HPA no puede escalar debido a restricciones"
+
+          # Backend App VPA recomendaciones
+          - alert: BackendAppVPARecommendations
+            expr: kube_verticalpodautoscaler_status_recommendation{resource="cpu"} > 0.8
+            for: 10m
+            labels:
+              severity: info
+            annotations:
+              summary: "Backend App VPA recomendaciones"
+              description: "Backend App VPA recomienda ajustar recursos de CPU"
+
+          # Backend App métricas faltantes
+          - alert: BackendAppMissingMetrics
+            expr: absent(backend_app_http_requests_total)
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Backend App métricas faltantes"
+              description: "Backend App no está enviando métricas"
